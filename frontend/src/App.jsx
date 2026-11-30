@@ -71,8 +71,6 @@ function App() {
     fetchStatistics();
   }, [spacecraft]);
 
-  const channelCount = spacecraft === "SMAP" ? 55 : 27;
-
   useEffect(() => {
     const controller = new AbortController();
 
@@ -112,7 +110,6 @@ function App() {
           throw new Error("Could not load NASA telemetry.");
         }
 
-        console.error("Telemetry loading failed:", error);
         const telemetryData = await telemetryResponse.json();
 
         if (!Array.isArray(telemetryData.telemetry)) {
@@ -374,8 +371,8 @@ function App() {
                 <div>
                   <h4>Predictive monitoring</h4>
                   <p>
-                    An LSTM model will learn normal telemetry patterns and
-                    predict upcoming values.
+                    The trained LSTM model analyzes telemetry patterns and
+                    identifies deviations from expected behavior.
                   </p>
                 </div>
               </div>
@@ -387,8 +384,8 @@ function App() {
                 <div>
                   <h4>Anomaly detection</h4>
                   <p>
-                    Unexpected deviations will be highlighted for further
-                    investigation.
+                    Anomalies are flagged using calibrated thresholds and
+                    displayed for investigation.
                   </p>
                 </div>
               </div>
