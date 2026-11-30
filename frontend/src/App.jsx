@@ -1,5 +1,5 @@
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import {
   Activity,
   Orbit,
@@ -28,21 +28,6 @@ import AnomaliesMonitor from "./components/AnomaliesMonitor";
 import PerformanceMonitor from "./components/PerformanceMonitor";
 import "./index.css";
 
-const telemetryData = [
-  { time: "00:00", value: 42 },
-  { time: "02:00", value: 44 },
-  { time: "04:00", value: 43 },
-  { time: "06:00", value: 46 },
-  { time: "08:00", value: 45 },
-  { time: "10:00", value: 48 },
-  { time: "12:00", value: 47 },
-  { time: "14:00", value: 45 },
-  { time: "16:00", value: 49 },
-  { time: "18:00", value: 47 },
-  { time: "20:00", value: 50 },
-  { time: "22:00", value: 48 },
-];
-
 const navigation = [
   { name: "Overview", icon: LayoutDashboard },
   { name: "Telemetry", icon: Radio },
@@ -53,8 +38,106 @@ const navigation = [
 function App() {
   const [spacecraft, setSpacecraft] = useState("SMAP");
   const [activePage, setActivePage] = useState("Overview");
+  const [overviewChannel, setOverviewChannel] = useState("");
+  const [overviewTelemetry, setOverviewTelemetry] = useState([]);
+  const [overviewLoading, setOverviewLoading] = useState(false);
+  const [overviewError, setOverviewError] = useState("");
+  const [overviewChannelCount, setOverviewChannelCount] = useState(0);
+  const [datasetAnomalyCount, setDatasetAnomalyCount] = useState(0);
+
+  useEffect(() => {
+    async function fetchStatistics() {
+      try {
+        const [smapResponse, mslResponse] = await Promise.all([
+          fetch("http://127.0.0.1:8000/channels?spacecraft=SMAP"),
+          fetch("http://127.0.0.1:8000/channels?spacecraft=MSL"),
+        ]);
+
+        const smap = await smapResponse.json();
+        const msl = await mslResponse.json();
+        const selected = spacecraft === "SMAP" ? smap : msl;
+
+        setOverviewChannelCount(selected.total_channels);
+
+        const totalAnomalies = [...smap.channels, ...msl.channels]
+          .reduce((total, channel) => total + channel.anomaly_count, 0);
+        setDatasetAnomalyCount(totalAnomalies);
+
+      } catch (error) {
+        console.error("Statistics loading failed:", error);
+      }
+    }
+
+    fetchStatistics();
+  }, [spacecraft]);
 
   const channelCount = spacecraft === "SMAP" ? 55 : 27;
+
+  useEffect(() => {
+    const controller = new AbortController();
+
+    async function fetchOverviewTelemetry() {
+      setOverviewLoading(true);
+      setOverviewError("");
+      setOverviewTelemetry([]);
+      setOverviewChannel("");
+
+      try {
+        // Fetch available channels
+        const channelsResponse = await fetch(
+          `http://127.0.0.1:8000/channels?spacecraft=${spacecraft}`,
+          { signal: controller.signal }
+        );
+
+        if (!channelsResponse.ok) {
+          throw new Error("Could not load spacecraft channels.");
+        }
+
+        const channelsData = await channelsResponse.json();
+        const selectedChannel = channelsData.channels[0]?.id;
+
+        if (!selectedChannel) {
+          throw new Error("No telemetry channels available.");
+        }
+
+        setOverviewChannel(selectedChannel);
+
+        // Fetch actual NASA test telemetry
+        const telemetryResponse = await fetch(
+          `http://127.0.0.1:8000/telemetry/${spacecraft}/${selectedChannel}?split=test`,
+          { signal: controller.signal }
+        );
+
+        if (!telemetryResponse.ok) {
+          throw new Error("Could not load NASA telemetry.");
+        }
+
+        console.error("Telemetry loading failed:", error);
+        const telemetryData = await telemetryResponse.json();
+
+        if (!Array.isArray(telemetryData.telemetry)) {
+          throw new Error("Invalid telemetry response.");
+        }
+
+        setOverviewTelemetry(telemetryData.telemetry);
+
+      } catch (error) {
+        if (error.name !== "AbortError") {
+          console.error("Telemetry loading failed:", error);
+          setOverviewError(error.message);
+        }
+      } finally {
+        if (!controller.signal.aborted) {
+          setOverviewLoading(false);
+        }
+      }
+    }
+
+    fetchOverviewTelemetry();
+
+    return () => controller.abort();
+  }, [spacecraft]);
+
 
   return (
     <div className="app-layout">
@@ -159,8 +242,8 @@ function App() {
                   <span>Telemetry channels</span>
                   <Activity size={18} />
                 </div>
-                <h3>{channelCount}</h3>
-                <p>Monitored channels</p>
+                <h3>{overviewChannelCount || "—"}</h3>
+                <p>Available telemetry channels</p>
               </div>
 
               <div className="stat-card">
@@ -177,8 +260,8 @@ function App() {
                   <span>Dataset anomalies</span>
                   <AlertTriangle size={18} />
                 </div>
-                <h3>105</h3>
-                <p>Across both missions</p>
+                <h3>{datasetAnomalyCount || "—"}</h3>
+                <p>NASA-labelled anomaly events</p>
               </div>
             </section>
 
@@ -194,68 +277,92 @@ function App() {
 
                 <div className="channel-tag">
                   <CircleDot size={13} />
-                  Channel P-1
+                  Channel {overviewChannel || "Loading"}
                 </div>
               </div>
 
               <div className="chart-legend">
-                <span><i className="legend-blue"></i> Telemetry value</span>
-                <span className="demo-label">ILLUSTRATIVE DATA</span>
+                <span>
+                  <i className="legend-blue"></i>
+                  Actual telemetry
+                </span>
+                <span className="demo-label">NASA TEST DATA</span>
               </div>
-
               <div className="chart-container">
-                <ResponsiveContainer width="100%" height="100%">
-                  <AreaChart
-                    data={telemetryData}
-                    margin={{ top: 10, right: 12, left: -18, bottom: 0 }}
-                  >
-                    <defs>
-                      <linearGradient id="telemetryGradient" x1="0" y1="0" x2="0" y2="1">
-                        <stop offset="0%" stopColor="#60A5FA" stopOpacity={0.25} />
-                        <stop offset="95%" stopColor="#60A5FA" stopOpacity={0} />
-                      </linearGradient>
-                    </defs>
+                {overviewLoading ? (
+                  <p className="chart-message">
+                    Loading NASA telemetry...
+                  </p>
+                ) : overviewError ? (
+                  <p className="chart-message">
+                    {overviewError}
+                  </p>
+                ) : overviewTelemetry.length > 0 ? (
+                  <ResponsiveContainer width="100%" height="100%">
+                    <AreaChart
+                      data={overviewTelemetry}
+                      margin={{ top: 10, right: 12, left: -18, bottom: 0 }}
+                    >
+                      <defs>
+                        <linearGradient
+                          id="telemetryGradient"
+                          x1="0"
+                          y1="0"
+                          x2="0"
+                          y2="1"
+                        >
+                          <stop offset="0%" stopColor="#60A5FA" stopOpacity={0.25} />
+                          <stop offset="95%" stopColor="#60A5FA" stopOpacity={0} />
+                        </linearGradient>
+                      </defs>
 
-                    <CartesianGrid
-                      stroke="#263449"
-                      strokeDasharray="4 5"
-                      vertical={false}
-                    />
+                      <CartesianGrid
+                        stroke="#263449"
+                        strokeDasharray="4 5"
+                        vertical={false}
+                      />
 
-                    <XAxis
-                      dataKey="time"
-                      stroke="#77869b"
-                      tickLine={false}
-                      axisLine={false}
-                      tick={{ fontSize: 11 }}
-                    />
+                      <XAxis
+                        dataKey="step"
+                        stroke="#77869b"
+                        tickLine={false}
+                        axisLine={false}
+                        tick={{ fontSize: 11 }}
+                      />
 
-                    <YAxis
-                      stroke="#77869b"
-                      tickLine={false}
-                      axisLine={false}
-                      tick={{ fontSize: 11 }}
-                    />
+                      <YAxis
+                        stroke="#77869b"
+                        tickLine={false}
+                        axisLine={false}
+                        tick={{ fontSize: 11 }}
+                      />
 
-                    <Tooltip
-                      contentStyle={{
-                        background: "#172235",
-                        border: "1px solid #334155",
-                        borderRadius: "8px",
-                        color: "#fff",
-                      }}
-                    />
+                      <Tooltip
+                        contentStyle={{
+                          background: "#172235",
+                          border: "1px solid #334155",
+                          borderRadius: "8px",
+                          color: "#fff",
+                        }}
+                      />
 
-                    <Area
-                      type="monotone"
-                      dataKey="value"
-                      stroke="#60A5FA"
-                      strokeWidth={2.5}
-                      fill="url(#telemetryGradient)"
-                      activeDot={{ r: 5, fill: "#60A5FA" }}
-                    />
-                  </AreaChart>
-                </ResponsiveContainer>
+                      <Area
+                        type="monotone"
+                        dataKey="value"
+                        name="Telemetry value"
+                        stroke="#60A5FA"
+                        strokeWidth={2}
+                        fill="url(#telemetryGradient)"
+                        dot={false}
+                        isAnimationActive={false}
+                      />
+                    </AreaChart>
+                  </ResponsiveContainer>
+                ) : (
+                  <p className="chart-message">
+                    No telemetry data available.
+                  </p>
+                )}
               </div>
             </section>
 
