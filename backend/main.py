@@ -73,6 +73,7 @@ def get_missions():
     }
 
 #availabe channels
+# Available channels
 @app.get("/channels")
 def get_channels(
     spacecraft: str = Query(..., pattern="^(SMAP|MSL)$")
@@ -81,20 +82,25 @@ def get_channels(
     mission_labels = labels[
         labels["spacecraft"].str.upper() == spacecraft
     ]
+
     channels = []
-    for _, row in mission_labels.iterrows():
-        channel = row["chan_id"]
-        train_exists = (train_dir/ f"{channel}.npy").exists()
-        test_exists = (test_dir/ f"{channel}.npy").exists()
+
+    for channel, channel_rows in mission_labels.groupby("chan_id", sort=False):
+        train_exists = (train_dir / f"{channel}.npy").exists()
+        test_exists = (test_dir / f"{channel}.npy").exists()
 
         if train_exists and test_exists:
+            anomaly_count = sum(
+                len(ast.literal_eval(row["anomaly_sequences"]))
+                for _, row in channel_rows.iterrows()
+            )
+
             channels.append({
                 "id": channel,
                 "spacecraft": spacecraft,
-                "anomaly_count": len(
-                    ast.literal_eval(row["anomaly_sequences"])
-                )
+                "anomaly_count": anomaly_count
             })
+
     return {
         "spacecraft": spacecraft,
         "total_channels": len(channels),
@@ -139,23 +145,25 @@ def get_telemetry(
         if data.ndim != 2 or data.shape[1] < 1:
             raise ValueError("Unexpected telemetry array shape.")
         telemetry = data[:, 0]
-
-        # labels refer to test-set indices.
+        # Labels refer to test-set indices.
         if split == "test":
-            row = channel_label.iloc[0]
-            sequences = ast.literal_eval(
-                row["anomaly_sequences"]
-            )
-            classes = re.findall(r"point|contextual",str(row["class"]).lower())
-            anomalies = [
-                {
-                    "start": int(start),
-                    "end": int(end),
-                    "type": str(anomaly_type)
-                }
-                for (start, end), anomaly_type
-                in zip(sequences, classes)
-            ]
+            anomalies = []
+
+            for _, row in channel_label.iterrows():
+                sequences = ast.literal_eval(row["anomaly_sequences"])
+                classes = re.findall(
+                    r"point|contextual",
+                    str(row["class"]).lower()
+                )
+
+                anomalies.extend([
+                    {
+                        "start": int(start),
+                        "end": int(end),
+                        "type": str(anomaly_type)
+                    }
+                    for (start, end), anomaly_type in zip(sequences, classes)
+                ])
         else:
             anomalies = []
         return {
