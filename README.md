@@ -241,6 +241,19 @@ The ORBY dashboard contains four main sections:
 - **Telemetry:** Explore spacecraft telemetry and NASA-labelled anomaly intervals.
 - **Anomalies:** Inspect model predictions, anomaly scores, and thresholds.
 - **Performance:** Review overall and per-channel evaluation metrics.
+## Dashboard Preview
+
+### Overview
+![ORBY Overview](screenshots/overveiw.png)
+
+### Telemetry Monitor
+![ORBY Telemetry](screenshots/telemetry.png)
+
+### Anomaly Monitor
+![ORBY Anomalies](screenshots/anomalies.png)
+
+### Performance
+![ORBY Performance](screenshots/performance.png)
 
 ## Dataset
 
